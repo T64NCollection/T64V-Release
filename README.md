@@ -52,6 +52,8 @@ Cross, Square, or Triangle closes the Controls guide. Connect pads before select
 
 ## 📝 Notes & credits
 
+Development involved **substantial AI assistance under human direction**, with extensive hands-on playtesting on PS Vita and PlayStation TV hardware.
+
 T64V is an independent fan project. All rights in the original game, its assets, and related marks remain with their respective holders. The project makes no claim to those rights.
 
 [Credits](CREDITS.md) · [Third-party notices](THIRD_PARTY_NOTICES.md) · [Source and asset provenance](PROVENANCE_REVIEW.md) · [Troubleshooting](TROUBLESHOOTING.md)
