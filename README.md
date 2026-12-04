@@ -6,7 +6,9 @@
 [![Players: 1–4](https://img.shields.io/badge/Players-1%E2%80%934-7043A7)](https://github.com/T64NCollection/T64V-Release)
 [![Release: v1.0](https://img.shields.io/badge/Release-v1.0-8A5B10)](../../releases/tag/v1.0)
 
-T64V is a native homebrew port of Tetris 64 for PS Vita and PlayStation TV. It reads game resources locally from a compatible ROM supplied by the player.
+T64V is a native homebrew port of **Tetris 64, the 1998 Japan-only Nintendo 64 release**, for PS Vita and PlayStation TV. It reads game resources locally from a compatible *Tetris 64* ROM supplied by the player.
+
+Looking for *The New Tetris* on Vita? See [TNTV](https://github.com/T64NCollection/TNTV).
 
 **[Download T64V v1.0](../../releases/tag/v1.0)** · [Installation](INSTALLATION.md) · [Build from source](BUILDING.md)
 
