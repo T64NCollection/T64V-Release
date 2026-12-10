@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build the T64V v1.0 Vita installer from this source snapshot."""
+"""Build the T64V v1.1 Vita installer from this source snapshot."""
 import argparse
 import hashlib
 import json
@@ -74,14 +74,14 @@ def build(output):
     sfo = output / "param.sfo"
     run("vita-elf-create", "-s", elf, velf)
     run("vita-make-fself", "-s", "-c", velf, executable)
-    run("vita-mksfoex", "-s", "APP_VER=01.00", "-s", "TITLE_ID=T64V00009", "T64V", sfo)
+    run("vita-mksfoex", "-s", "APP_VER=01.10", "-s", "TITLE_ID=T64V00009", "T64V", sfo)
     entries = {name: ROOT / name for name in ART}
     entries.update({
         "sce_sys/param.sfo": sfo,
         "eboot.bin": executable,
         "third_party/libvita2d_LICENSE.txt": VENDOR / "LICENSE",
     })
-    vpk = output / "T64V_v1.0.vpk"
+    vpk = output / "T64V_v1.1.vpk"
     with ZipFile(vpk, "w") as package:
         for name, file in sorted(entries.items()):
             info = ZipInfo(name, (2026, 12, 1, 0, 0, 0))

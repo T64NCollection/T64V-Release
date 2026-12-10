@@ -18,6 +18,8 @@
 #include <string.h>
 #include "vita2d.h"
 #include "t64v_cybergrid_m686.h"
+#include "t64v_sensor_history_m1004.h"
+#include "t64v_ui_font_m1006.h"
 #include "t64v_rom_locator.h"
 #include "t64v_board_active_normal_internal.h"
 #include "../platform/t64v_cold_launch_m670.h"
@@ -825,6 +827,7 @@ static int append_startup_timing(const StartupTiming *timing)
 }
 #endif
 static vita2d_texture *grid_atlas;
+static vita2d_texture *ui_font_m1006,*ui_background_m1006;
 static T64VRom rom;
 static T64VColdGraphicsM623 owner;
 static T64VVitaColdLoopM614 loop;
@@ -857,8 +860,14 @@ static const uint8_t font[40][7]={
 {30,1,1,14,1,1,30},{2,6,10,18,31,2,2},{31,16,30,1,1,17,14},
 {14,16,16,30,17,17,14},{31,1,2,4,8,8,8},{14,17,17,14,17,17,14},{14,17,17,15,1,1,14},
 {0,0,0,0,0,6,6},{0,0,6,0,6,0,0},{1,1,2,4,8,16,16}};
+#ifdef T64V_TEST_LAUNCHER_M671
+void t64v_test_observe_text_m1003(const char *);
+#endif
 static void text(int x,int y,const char *s,int scale,uint32_t color)
 {
+#ifdef T64V_TEST_LAUNCHER_M671
+    t64v_test_observe_text_m1003(s);
+#endif
     while(*s){
         unsigned char c=(unsigned char)*s++;unsigned index=c>='A'&&c<='Z'?c-'A'+1U:c>='0'&&c<='9'?c-'0'+27U:c=='.'?37U:0;
         if(c==':')index=38U;
@@ -875,6 +884,80 @@ static void text(int x,int y,const char *s,int scale,uint32_t color)
         x+=6*scale;
     }
 }
+/* The game already loaded the authenticated original font and Context B
+ * backgrounds during startup. Upload only after a menu is first opened. */
+static void ui_prepare_m1006(void)
+{
+    if(!loop.menu.ready||!loop.menu.text.ready||!loop.menu.atlas.ready||
+       !loop.menu.style.ready||owner.hook_mask!=15U)return;
+    if(!ui_font_m1006){
+        vita2d_texture *t=vita2d_create_empty_texture(640,16);
+        if(t){
+            unsigned stride=vita2d_texture_get_stride(t);
+            uint8_t *pixels=vita2d_texture_get_datap(t);
+            if(vita2d_texture_get_width(t)==640U&&vita2d_texture_get_height(t)==16U&&
+               vita2d_texture_get_format(t)==SCE_GXM_TEXTURE_FORMAT_A8B8G8R8&&
+               pixels&&stride<=UINT32_MAX/16U&&
+               !t64v_ui_font_pack_m1006(loop.menu.atlas.rgba8888,
+                   sizeof(loop.menu.atlas.rgba8888),pixels,stride,(size_t)stride*16U)){
+                vita2d_texture_set_filters(t,SCE_GXM_TEXTURE_FILTER_POINT,SCE_GXM_TEXTURE_FILTER_POINT);
+                ui_font_m1006=t;
+            }else vita2d_free_texture(t);
+        }
+    }
+    if(ui_font_m1006&&!ui_background_m1006){
+        vita2d_texture *t=vita2d_create_empty_texture(320,240);
+        if(t){
+            unsigned stride=vita2d_texture_get_stride(t);
+            uint8_t *pixels=vita2d_texture_get_datap(t);
+            if(vita2d_texture_get_width(t)==320U&&vita2d_texture_get_height(t)==240U&&
+               vita2d_texture_get_format(t)==SCE_GXM_TEXTURE_FORMAT_A8B8G8R8&&
+               pixels&&stride<=UINT32_MAX/240U&&
+               !t64v_sensor_history_decode_m1004(owner.b_data.source[2],
+                   sizeof(owner.b_data.source[2]),pixels,stride,(size_t)stride*240U)){
+                vita2d_texture_set_filters(t,SCE_GXM_TEXTURE_FILTER_POINT,SCE_GXM_TEXTURE_FILTER_POINT);
+                ui_background_m1006=t;
+            }else vita2d_free_texture(t);
+        }
+    }
+}
+
+/* Source palette uses RRGGBBAA; vita2d uses AABBGGRR. */
+static uint32_t ui_color_m1006(uint32_t rgba)
+{
+    return ((rgba&255U)<<24)|((rgba&0xff00U)<<8)|
+        ((rgba>>8)&0xff00U)|((rgba>>24)&255U);
+}
+
+/* Display the same proportional 16x16 tiles and row 3..15 as the other
+ * original game menus. Fallback keeps the earlier authored diagnostic font. */
+static void ui_text_m1006(float x,float y,const char *s,float scale,uint32_t color)
+{
+    if(!ui_font_m1006){
+        int fallback=(int)(scale*1.333333f+0.5f);
+        text((int)x,(int)y,s,fallback>0?fallback:1,color);
+        return;
+    }
+#ifdef T64V_TEST_LAUNCHER_M671
+    t64v_test_observe_text_m1003(s);
+#endif
+    while(*s){
+        unsigned c=(unsigned char)*s++;
+        unsigned glyph=c<128U?loop.menu.text.selectors[c]:0U;
+        if(glyph>=40U)glyph=0;
+        unsigned width=loop.menu.text.widths[glyph];
+        if(width>16U)width=8U;
+        if(glyph&&width)
+            vita2d_draw_texture_tint_part_scale(ui_font_m1006,x,y,
+                (float)((glyph-1U)*16U),3.0f,(float)width,13.0f,scale,scale,color);
+        x+=(float)(width+1U)*scale;
+    }
+}
+static void ui_source_text_m1006(int x,int y,const char *s,uint32_t color)
+{
+    ui_text_m1006(120.0f+(float)x*2.25f,2.0f+(float)(y+3)*2.25f,s,2.25f,color);
+}
+
 enum { FACE_BUTTON_RADIUS=11, FACE_BUTTON_STEP=30 };
 
 static void draw_face_button(int center_x,int center_y,uint32_t button)
@@ -1045,6 +1128,13 @@ static void draw_grid_pillars(void)
     }
 }
 
+static void ui_draw_background_m1006(void)
+{
+    draw_grid_pillars();
+    if(ui_background_m1006)
+        vita2d_draw_texture_scale(ui_background_m1006,120.0f,2.0f,2.25f,2.25f);
+}
+
 typedef enum {
     MENU_HELP_NONE, MENU_HELP_CONTROLS, MENU_HELP_BIO,
     MENU_HELP_SETUP_CONTROLS, MENU_HELP_PAUSED_CONTROLS
@@ -1135,6 +1225,105 @@ static void draw_controls(void)
     controls_row(454,exit_keys,"HOLD TO EXIT");
 }
 
+
+/* Vita-specific controls, presented with the same original font and
+ * backdrop as Options. Face buttons remain the PlayStation symbols. */
+static void ui_control_row_m1006(int y,const char *keys,const char *action)
+{
+    ui_text_m1006(220.0f,(float)(y+3),keys,1.35f,WHITE);
+    ui_text_m1006(520.0f,(float)(y+3),action,1.35f,WHITE);
+}
+static void ui_control_face_m1006(int y,uint32_t buttons,const char *action)
+{
+    (void)draw_face_buttons(215,y,buttons);
+    ui_text_m1006(520.0f,(float)(y+3),action,1.35f,WHITE);
+}
+static void ui_face_hint_m1006(int x,int y,uint32_t buttons,const char *action)
+{
+    int end=draw_face_buttons(x,y,buttons);
+    ui_text_m1006((float)end,(float)(y+3),action,1.20f,WHITE);
+}
+static bool ui_compact_tv_controls_m1007(void)
+{
+#if defined(T64V_TV_TEST_M747) && defined(T64V_ATTACK_CONTROLS_M963)
+    return tv_test!=0;
+#else
+    return false;
+#endif
+}
+static void ui_draw_controls_m1006(void)
+{
+    const char *pause="START",*exit_keys="L R SELECT";
+#ifdef T64V_TV_TEST_M747
+    if(tv_test){pause="START OR OPTIONS";exit_keys="L1 R1 SELECT SHARE";}
+#endif
+    const bool compact=ui_compact_tv_controls_m1007();
+    uint32_t section=ui_color_m1006(loop.menu.style.palette.alternate_rgba);
+    ui_text_m1006(220,compact?123:126,"MENUS",1.65f,section);
+    ui_control_row_m1006(compact?145:154,"D PAD","NAVIGATE");
+    ui_control_face_m1006(compact?168:179,SCE_CTRL_CIRCLE,"CONFIRM");
+    ui_control_face_m1006(compact?191:204,SCE_CTRL_CROSS|SCE_CTRL_SQUARE,"BACK");
+    ui_text_m1006(220,compact?216:236,"PLAY",1.65f,section);
+    ui_control_row_m1006(compact?240:264,"D PAD LEFT RIGHT","MOVE");
+    ui_control_row_m1006(compact?263:289,"D PAD DOWN","SOFT DROP");
+    ui_control_face_m1006(compact?286:314,SCE_CTRL_CIRCLE|SCE_CTRL_CROSS|SCE_CTRL_SQUARE,"ROTATE");
+    ui_control_row_m1006(compact?309:339,pause,"PAUSE RESUME");
+#if defined(T64V_TV_TEST_M747) && defined(T64V_ATTACK_CONTROLS_M963)
+    if(compact){
+        ui_text_m1006(220,337,"VITA TV MULTIPLAYER",1.65f,section);
+        ui_control_row_m1006(361,"R1","SEND ATTACK");
+        ui_control_face_m1006(384,SCE_CTRL_TRIANGLE,"CHANGE TARGET");
+    }
+#endif
+    ui_control_row_m1006(compact?410:393,exit_keys,"HOLD TO EXIT");
+}
+
+/* Context B's fifth authenticated original backdrop is the original
+ * Sensor Check page, including its rendered head and earlobe clip. */
+static vita2d_texture *sensor_history_texture_m1004(void)
+{
+    if(owner.hook_mask!=15U)return NULL;
+    vita2d_texture *texture=vita2d_create_empty_texture(320,240);
+    if(!texture)return NULL;
+    const unsigned stride=vita2d_texture_get_stride(texture);
+    uint8_t *pixels=vita2d_texture_get_datap(texture);
+    if(vita2d_texture_get_width(texture)!=320U||vita2d_texture_get_height(texture)!=240U||
+       vita2d_texture_get_format(texture)!=SCE_GXM_TEXTURE_FORMAT_A8B8G8R8||
+       !pixels||stride>UINT32_MAX/240U||
+       t64v_sensor_history_decode_m1004(owner.b_data.source[4],
+            sizeof(owner.b_data.source[4]),pixels,stride,(size_t)stride*240U)||
+       t64v_sensor_history_remove_grid_m1005(pixels,stride,(size_t)stride*240U)){
+        vita2d_free_texture(texture);return NULL;
+    }
+    vita2d_texture_set_filters(texture,SCE_GXM_TEXTURE_FILTER_POINT,SCE_GXM_TEXTURE_FILTER_POINT);
+    return texture;
+}
+
+static void sensor_history_text_m1004(int x,int y,const char *label,int scale,uint32_t color)
+{
+    if(ui_font_m1006){
+        const float size=scale==3?2.0f:1.20f;
+        ui_text_m1006((float)(x+2),(float)(y+2),label,size,0xff000000U);
+        ui_text_m1006((float)x,(float)y,label,size,color);
+    }else{
+        text(x+2,y+2,label,scale,0xff000000U);
+        text(x,y,label,scale,color);
+    }
+}
+
+static void draw_sensor_history_m1004(const vita2d_texture *background)
+{
+    vita2d_draw_texture_scale(background,120.0f,2.0f,2.25f,2.25f);
+    sensor_history_text_m1004(156,27,"ABOUT BIO SENSOR",3,GOLD);
+    sensor_history_text_m1004(156,75,"THE ORIGINAL BIO SENSOR WAS AN",2,WHITE);
+    sensor_history_text_m1004(156,100,"EARLOBE CLIP FOR THE N64 CONTROLLER.",2,WHITE);
+    sensor_history_text_m1004(156,125,"YOUR PULSE COULD CHANGE WHICH",2,WHITE);
+    sensor_history_text_m1004(156,150,"SPECIAL PIECES APPEARED.",2,WHITE);
+    sensor_history_text_m1004(156,185,"BIO TETRIS ON VITA USES THE ORIGINAL",2,WHITE);
+    sensor_history_text_m1004(156,210,"SENSOR FREE RULES. CHANGE THE PIECE",2,WHITE);
+    sensor_history_text_m1004(156,235,"MIX WITH BIO PIECES IN OPTIONS.",2,WHITE);
+}
+
 /* Resume only after the guide's Back keys and menu inputs are released. */
 static int show_menu_help(MenuHelpPage page)
 {
@@ -1143,30 +1332,47 @@ static int show_menu_help(MenuHelpPage page)
         SCE_CTRL_UP|SCE_CTRL_DOWN|SCE_CTRL_LEFT|SCE_CTRL_RIGHT;
     uint32_t previous_held=back;
     const bool bio=page==MENU_HELP_BIO;
+    ui_prepare_m1006();
+    const bool original_ui=ui_font_m1006&&ui_background_m1006;
+    vita2d_texture *history=bio?sensor_history_texture_m1004():NULL;
     bool closing=false;
+    int result=0;
     for(;;){
         start_launcher_frame();
         draw_grid_pillars();
-        text(156,bio?70:54,bio?"ABOUT BIO SENSOR":"CONTROLS",4,GOLD);
-        vita2d_draw_rectangle(156,bio?116:103,648,2,GOLD);
-        if(bio){
-            text(156,146,"THE ORIGINAL BIO SENSOR WAS AN",3,WHITE);
-            text(156,178,"EARLOBE CLIP FOR THE N64 CONTROLLER.",3,WHITE);
-            text(156,210,"YOUR PULSE COULD CHANGE WHICH",3,WHITE);
-            text(156,242,"SPECIAL PIECES APPEARED.",3,WHITE);
-            text(156,298,"BIO TETRIS ON VITA USES THE ORIGINAL",3,WHITE);
-            text(156,330,"SENSOR FREE RULES. CHANGE THE PIECE",3,WHITE);
-            text(156,362,"MIX WITH BIO PIECES IN OPTIONS.",3,WHITE);
+        if(bio&&history){
+            draw_sensor_history_m1004(history);
+        }else if(!bio&&original_ui){
+            vita2d_draw_texture_scale(ui_background_m1006,120.0f,2.0f,2.25f,2.25f);
+            ui_source_text_m1006(110,37,"CONTROLS",
+                ui_color_m1006(loop.menu.style.palette.alternate_rgba));
+            ui_draw_controls_m1006();
         }else{
-            draw_controls();
+            text(156,bio?70:54,bio?"ABOUT BIO SENSOR":"CONTROLS",4,GOLD);
+            vita2d_draw_rectangle(156,bio?116:103,648,2,GOLD);
+            if(bio){
+                text(156,146,"THE ORIGINAL BIO SENSOR WAS AN",3,WHITE);
+                text(156,178,"EARLOBE CLIP FOR THE N64 CONTROLLER.",3,WHITE);
+                text(156,210,"YOUR PULSE COULD CHANGE WHICH",3,WHITE);
+                text(156,242,"SPECIAL PIECES APPEARED.",3,WHITE);
+                text(156,298,"BIO TETRIS ON VITA USES THE ORIGINAL",3,WHITE);
+                text(156,330,"SENSOR FREE RULES. CHANGE THE PIECE",3,WHITE);
+                text(156,362,"MIX WITH BIO PIECES IN OPTIONS.",3,WHITE);
+            }else{
+                draw_controls();
+            }
         }
-        face_button_hint(bio?156:CONTROLS_FACE_X,bio?452:500,back,"BACK",GOLD);
+        if(ui_font_m1006&&(original_ui||(bio&&history)))
+            ui_face_hint_m1006(bio?156:215,bio?(history?505:452):
+                (ui_compact_tv_controls_m1007()?442:432),back,"BACK");
+        else
+            face_button_hint(bio?156:CONTROLS_FACE_X,bio?(history?505:452):500,back,"BACK",GOLD);
         vita2d_end_drawing();
         vita2d_swap_buffers();
         uint32_t held,current=buttons(release_keys,&held);
-        if(exit_chord(current))return 0;
+        if(exit_chord(current))break;
         if(closing){
-            if(!held)return 1;
+            if(!held){result=1;break;}
         }else if(action_pressed(current,previous_held,SCE_CTRL_TRIANGLE)||
                  action_pressed(current,previous_held,SCE_CTRL_CROSS)||
                  action_pressed(current,previous_held,SCE_CTRL_SQUARE)){
@@ -1174,51 +1380,303 @@ static int show_menu_help(MenuHelpPage page)
         }
         previous_held=held;
     }
+    if(history){vita2d_wait_rendering_done();vita2d_free_texture(history);}
+    return result;
 }
+#ifdef T64V_TEST_LAUNCHER_M671
+int t64v_test_bio_history_m1004(void){return show_menu_help(MENU_HELP_BIO);}
+int t64v_test_controls_original_m1006(void){return show_menu_help(MENU_HELP_CONTROLS);}
+int t64v_test_prepare_original_ui_m1006(void)
+{
+    memset(&loop.menu,0,sizeof loop.menu);
+    loop.menu.ready=loop.menu.text.ready=loop.menu.atlas.ready=loop.menu.style.ready=1;
+    for(unsigned i=0;i<128;i++){
+        loop.menu.text.selectors[i]=(uint8_t)(i==' '?0U:1U+i%39U);
+        loop.menu.text.widths[i]=8U;
+    }
+    for(unsigned i=0;i<sizeof loop.menu.atlas.rgba8888;i++)
+        loop.menu.atlas.rgba8888[i]=(uint8_t)(i*13U);
+    loop.menu.style.palette.alternate_rgba=0x9f9fffffU;
+    loop.menu.style.palette.normal_rgba=0x7f7f7fffU;
+    loop.menu.style.palette.selected_rgba=0xffffffffU;
+    owner.hook_mask=15;
+    for(unsigned i=0;i<76800;i++)owner.b_data.source[2][i]=(uint8_t)i;
+    for(unsigned i=0;i<256;i++){
+        unsigned value=((i&31U)<<11)|(((i*3U)&31U)<<6)|(((i*7U)&31U)<<1)|(i&1U);
+        owner.b_data.source[2][76800+2*i]=(uint8_t)(value>>8);
+        owner.b_data.source[2][76801+2*i]=(uint8_t)value;
+    }
+    ui_prepare_m1006();
+    return ui_font_m1006&&ui_background_m1006;
+}
+void t64v_test_release_original_ui_m1006(void)
+{
+    vita2d_wait_rendering_done();
+    if(ui_font_m1006){vita2d_free_texture(ui_font_m1006);ui_font_m1006=NULL;}
+    if(ui_background_m1006){vita2d_free_texture(ui_background_m1006);ui_background_m1006=NULL;}
+    memset(&loop.menu,0,sizeof loop.menu);
+}
+#endif
 
 static bool options_available(MenuHelpPage page)
 {
     return page==MENU_HELP_CONTROLS||page==MENU_HELP_BIO||page==MENU_HELP_PAUSED_CONTROLS;
 }
 
-static void draw_option(int y,const char *label,const char *value,bool selected)
+
+typedef struct {
+    T64VRom *rom;
+    T64VHighscoreSaveM524 *save;
+    const char **directory;
+    bool *temporary;
+} OptionsContextM1003;
+
+static void status(const char *message,int code,int wait);
+static int store_pending_record(const char **directory,T64VHighscoreSaveM524 *save,bool *interrupted);
+
+/* A fresh confirm is required after the menu's opening key is released.
+ * Back cancels, and no save operation occurs until confirmation finishes. */
+static int confirm_score_reset_m1003(bool all)
 {
-    if(selected)vita2d_draw_rectangle(144,(float)(y-10),672,46,0xff211b17U);
-    const uint32_t color=selected?GOLD:WHITE;
-    text(156,y,label,3,color);
-    text(676,y,value,3,color);
+    const uint32_t keys=SCE_CTRL_CIRCLE|SCE_CTRL_CROSS|SCE_CTRL_SQUARE|SCE_CTRL_START|
+        SCE_CTRL_UP|SCE_CTRL_DOWN|SCE_CTRL_LEFT|SCE_CTRL_RIGHT|
+        SCE_CTRL_LTRIGGER|SCE_CTRL_RTRIGGER|SCE_CTRL_L1|SCE_CTRL_R1;
+    uint32_t previous_held=keys;
+    int choice=0;
+    for(;;){
+        start_launcher_frame();
+        if(ui_font_m1006&&ui_background_m1006){
+            ui_draw_background_m1006();
+            ui_source_text_m1006(82,37,all?"ALL DEFAULT":"TOP 5 DEFAULT",
+                ui_color_m1006(loop.menu.style.palette.alternate_rgba));
+            ui_text_m1006(220,180,all?"ALL SCORES AND SETTINGS":"ALL TOP 5 SCORES",1.55f,WHITE);
+            ui_text_m1006(220,220,"WILL BE RESET.",1.55f,WHITE);
+            ui_text_m1006(220,270,"THIS CANNOT BE UNDONE.",1.55f,WHITE);
+            ui_face_hint_m1006(220,390,SCE_CTRL_CIRCLE,"CONFIRM RESET");
+            ui_face_hint_m1006(220,440,SCE_CTRL_CROSS|SCE_CTRL_SQUARE,"CANCEL");
+        }else{
+            draw_grid_pillars();
+            text(156,70,all?"ALL DEFAULT":"TOP 5 DEFAULT",4,GOLD);
+            vita2d_draw_rectangle(144,116,672,2,GOLD);
+            text(156,180,all?"ALL SCORES AND SETTINGS":"ALL TOP 5 SCORES",3,WHITE);
+            text(156,220,"WILL BE RESET.",3,WHITE);
+            text(156,270,"THIS CANNOT BE UNDONE.",3,WHITE);
+            face_button_hint(156,390,SCE_CTRL_CIRCLE,"CONFIRM RESET",GOLD);
+            face_button_hint(156,440,SCE_CTRL_CROSS|SCE_CTRL_SQUARE,"CANCEL",WHITE);
+        }
+        vita2d_end_drawing();vita2d_swap_buffers();
+        uint32_t held,current=buttons(keys,&held);
+        if(exit_chord(current))return -1;
+        if(choice){
+            /* Back wins until every confirmation key is released. */
+            if(held&(SCE_CTRL_CROSS|SCE_CTRL_SQUARE))choice=1;
+            if(!held)return choice==2;
+        }else if(action_pressed(current,previous_held,SCE_CTRL_CROSS)||
+                 action_pressed(current,previous_held,SCE_CTRL_SQUARE)){
+            choice=1;
+        }else if(action_pressed(current,previous_held,SCE_CTRL_CIRCLE)){
+            choice=2;
+        }
+        previous_held=held;
+    }
 }
 
-static int show_options(bool *show_fps,bool *music_muted,bool *bio_reverse)
+static int show_top5_m1003(const T64VHighscoreSaveM524 *save)
+{
+    const uint32_t keys=SCE_CTRL_CROSS|SCE_CTRL_SQUARE|SCE_CTRL_CIRCLE|SCE_CTRL_START|
+        SCE_CTRL_UP|SCE_CTRL_DOWN|SCE_CTRL_LEFT|SCE_CTRL_RIGHT|
+        SCE_CTRL_LTRIGGER|SCE_CTRL_RTRIGGER|SCE_CTRL_L1|SCE_CTRL_R1;
+    static const char *const categories[]={"TETRIS","GIGA TETRIS","BIO TETRIS"};
+    unsigned category=0,mode=0;
+    uint32_t previous_held=keys;
+    bool closing=false;
+    for(;;){
+        T64VScoreRowM1003 rows[5];
+        for(unsigned i=0;i<5;i++)
+            if(t64v_session_save_score_m1003(save,category,mode,i,&rows[i]))return 0;
+        start_launcher_frame();
+        char label[24];
+        if(ui_font_m1006&&ui_background_m1006){
+            ui_draw_background_m1006();
+            uint32_t heading=ui_color_m1006(loop.menu.style.palette.alternate_rgba);
+            ui_source_text_m1006(82,37,"TOP5 DISPLAY",heading);
+            ui_text_m1006(220,140,categories[category],1.45f,WHITE);
+            (void)snprintf(label,sizeof label,"TYPE %c",'A'+(int)mode);
+            ui_text_m1006(630,140,label,1.45f,WHITE);
+            ui_text_m1006(220,175,"RANK",1.25f,heading);ui_text_m1006(315,175,"NAME",1.25f,heading);
+            ui_text_m1006(440,175,"SCORE",1.25f,heading);ui_text_m1006(680,175,"LV",1.25f,heading);
+            for(unsigned i=0;i<5;i++){
+                const int y=205+39*(int)i;
+                (void)snprintf(label,sizeof label,"%u",i+1);ui_text_m1006(235,(float)y,label,1.5f,WHITE);
+                ui_text_m1006(315,(float)y,rows[i].initials,1.5f,WHITE);
+                (void)snprintf(label,sizeof label,"%9u",(unsigned)rows[i].score);ui_text_m1006(440,(float)y,label,1.5f,WHITE);
+                (void)snprintf(label,sizeof label,"%02u",rows[i].level);ui_text_m1006(680,(float)y,label,1.5f,WHITE);
+            }
+            ui_text_m1006(220,420,"LEFT RIGHT GAME",1.15f,WHITE);
+            ui_text_m1006(475,420,"UP DOWN TYPE",1.15f,WHITE);
+            ui_face_hint_m1006(220,490,SCE_CTRL_CROSS|SCE_CTRL_SQUARE,"BACK");
+        }else{
+            draw_grid_pillars();
+            text(156,70,"TOP 5 DISPLAY",4,GOLD);
+            vita2d_draw_rectangle(144,116,672,2,GOLD);
+            text(156,132,categories[category],3,GOLD);
+            (void)snprintf(label,sizeof label,"TYPE %c",'A'+(int)mode);
+            text(660,132,label,3,GOLD);
+            text(156,174,"RANK",2,WHITE);text(282,174,"NAME",2,WHITE);
+            text(448,174,"SCORE",2,WHITE);text(702,174,"LV",2,WHITE);
+            for(unsigned i=0;i<5;i++){
+                const int y=205+39*(int)i;
+                (void)snprintf(label,sizeof label,"%u",i+1);text(168,y,label,3,WHITE);
+                text(282,y,rows[i].initials,3,WHITE);
+                (void)snprintf(label,sizeof label,"%9u",(unsigned)rows[i].score);text(448,y,label,3,WHITE);
+                (void)snprintf(label,sizeof label,"%02u",rows[i].level);text(702,y,label,3,WHITE);
+            }
+            text(156,420,"LEFT / RIGHT  GAME",2,WHITE);
+            text(456,420,"UP / DOWN  TYPE",2,WHITE);
+            face_button_hint(156,480,SCE_CTRL_CROSS|SCE_CTRL_SQUARE,"BACK",GOLD);
+        }
+        vita2d_end_drawing();vita2d_swap_buffers();
+        uint32_t held,current=buttons(keys,&held);
+        if(exit_chord(current))return 0;
+        if(closing){
+            if(!held)return 1;
+        }else if(action_pressed(current,previous_held,SCE_CTRL_CROSS)||
+                 action_pressed(current,previous_held,SCE_CTRL_SQUARE))closing=true;
+        else if(action_pressed(current,previous_held,SCE_CTRL_LEFT))category=(category+2U)%3U;
+        else if(action_pressed(current,previous_held,SCE_CTRL_RIGHT))category=(category+1U)%3U;
+        else if(action_pressed(current,previous_held,SCE_CTRL_UP))mode=(mode+2U)%3U;
+        else if(action_pressed(current,previous_held,SCE_CTRL_DOWN))mode=(mode+1U)%3U;
+        previous_held=held;
+    }
+}
+
+static int reset_options_m1003(OptionsContextM1003 *ctx,bool all,bool *show_fps,
+    bool *music_muted,bool *bio_reverse,uint32_t *original)
+{
+    if(!ctx || !ctx->rom || !ctx->save || !ctx->directory || !ctx->temporary)return -1;
+    int rc=t64v_session_save_stage_options_m1002(ctx->save,*bio_reverse,*original);
+    if(rc<0)return rc;
+    rc=t64v_session_save_stage_defaults_m1003(ctx->rom,ctx->save,all?1U:0U);
+    if(rc<0)return rc;
+    bool interrupted=false;
+    rc=store_pending_record(ctx->directory,ctx->save,&interrupted);
+    if(interrupted && !*ctx->directory)*ctx->temporary=true;
+    if(rc)return rc;
+    if(all){
+        *bio_reverse=false;*original=0;
+        if(music_muted)*music_muted=false;
+#ifdef T64V_FPS_DEFAULT_OFF
+        *show_fps=false;
+#else
+        *show_fps=true;
+#endif
+    }
+    return 0;
+}
+
+static int show_options(bool *show_fps,bool *music_muted,bool *bio_reverse,uint32_t *original,
+    OptionsContextM1003 *ctx)
 {
     const uint32_t keys=SCE_CTRL_SELECT|SCE_CTRL_START|SCE_CTRL_TRIANGLE|SCE_CTRL_CROSS|
-        SCE_CTRL_SQUARE|SCE_CTRL_CIRCLE|SCE_CTRL_UP|SCE_CTRL_DOWN|SCE_CTRL_LEFT|SCE_CTRL_RIGHT;
+        SCE_CTRL_SQUARE|SCE_CTRL_CIRCLE|SCE_CTRL_UP|SCE_CTRL_DOWN|SCE_CTRL_LEFT|SCE_CTRL_RIGHT|
+        SCE_CTRL_LTRIGGER|SCE_CTRL_RTRIGGER|SCE_CTRL_L1|SCE_CTRL_R1;
+    enum { ROW_BIO,ROW_SENSOR,ROW_TOP5,ROW_TOP_DEFAULT,ROW_ALL_DEFAULT,
+           ROW_MUSIC,ROW_FPS,ROW_EXIT };
     const struct {
         const char *label;
         bool *setting;
         const char *off,*on;
     } rows[]={
+        {"BIO PIECES",bio_reverse,"NORMAL","REVERSE"},
+        {"SENSOR CHECK",NULL,"INFO",NULL},
+        {"TOP5 DISPLAY",NULL,"VIEW",NULL},
+        {"TOP5 DEFAULT",NULL,"RESET",NULL},
+        {"ALL DEFAULT",NULL,"RESET",NULL},
         {"MUSIC",music_muted,"ON","OFF"},
         {"FPS DISPLAY",show_fps,"OFF","ON"},
-        {"BIO PIECES",bio_reverse,"NORMAL","REVERSE"}
+        {"EXIT",NULL,"",NULL}
     };
-    const unsigned first=music_muted?0U:1U;
-    const unsigned count=sizeof rows/sizeof *rows;
-    unsigned selected=first;
+    /* The row order is the original N64 menu and scene byte order. */
+    static const struct { const char *label,*off,*on; } gameplay[]={
+        {"ROTATE BUTTON","NORMAL","REVERSE"},
+        {"LINE MOVE","SMOOTH","LINE"},
+        {"DOWN GUIDE","OFF","ON"},
+        {"ROTATE CENTER","OFF","ON"},
+        {"DOUBLE TURN","OFF","ON"},
+        {"OFFSET TURN","OFF","ON"},
+        {"RANDOM COLOR","OFF","ON"},
+        {"RANDOM ANGLE","OFF","ON"}
+    };
+    unsigned order[sizeof rows/sizeof *rows],count=0;
+    for(unsigned i=0;i<sizeof rows/sizeof *rows;i++)
+        if(i!=ROW_MUSIC||music_muted)order[count++]=i;
+    const unsigned game_count=sizeof gameplay/sizeof *gameplay;
+    unsigned page=0,selected[2]={0,0};
     uint32_t previous_held=keys;
     bool closing=false;
+    ui_prepare_m1006();
+    const bool original_ui=ui_font_m1006&&ui_background_m1006;
     for(;;){
         start_launcher_frame();
-        draw_grid_pillars();
-        text(156,70,"OPTIONS",4,GOLD);
-        vita2d_draw_rectangle(144,116,672,2,GOLD);
-        for(unsigned i=first;i<count;i++){
-            const char *value=*rows[i].setting?rows[i].on:rows[i].off;
-            draw_option(162+64*(int)(i-first),rows[i].label,value,selected==i);
+        if(original_ui){
+            ui_draw_background_m1006();
+            const uint32_t title=ui_color_m1006(loop.menu.style.palette.alternate_rgba);
+            const uint32_t normal=ui_color_m1006(loop.menu.style.palette.normal_rgba);
+            const uint32_t chosen=ui_color_m1006(loop.menu.style.palette.selected_rgba);
+            ui_source_text_m1006(110,37,page?"OPTION PAGE2":"OPTION PAGE1",title);
+            if(!page){
+                for(unsigned i=0;i<count;i++){
+                    const unsigned row=order[i];
+                    const uint32_t color=selected[0]==i?chosen:normal;
+                    const int y=64+16*(int)i;
+                    ui_source_text_m1006(56,y,rows[row].label,color);
+                    if(rows[row].setting)
+                        ui_source_text_m1006(192,y,*rows[row].setting?rows[row].on:rows[row].off,color);
+                }
+            }else{
+                for(unsigned i=0;i<=game_count;i++){
+                    const uint32_t color=selected[1]==i?chosen:normal;
+                    const int y=56+16*(int)i;
+                    ui_source_text_m1006(56,y,i==game_count?"EXIT":gameplay[i].label,color);
+                    if(i<game_count)
+                        ui_source_text_m1006(192,y,(*original&(1U<<i))?gameplay[i].on:gameplay[i].off,color);
+                }
+                ui_text_m1006(238,476,"CHANGES APPLY NEXT ROUND",1.05f,WHITE);
+            }
+            ui_text_m1006(170,500,"L R PAGE",1.20f,WHITE);
+            ui_face_hint_m1006(370,497,SCE_CTRL_CIRCLE,"SELECT");
+            ui_face_hint_m1006(555,497,SCE_CTRL_CROSS|SCE_CTRL_SQUARE,"BACK");
+        }else{
+            draw_grid_pillars();
+            text(156,70,page?"OPTIONS  PAGE 2":"OPTIONS  PAGE 1",4,GOLD);
+            vita2d_draw_rectangle(144,116,672,2,GOLD);
+            if(!page){
+                for(unsigned i=0;i<count;i++){
+                    const unsigned row=order[i];
+                    const int y=136+36*(int)i;
+                    const bool active=selected[0]==i;
+                    const uint32_t color=active?GOLD:WHITE;
+                    const char *value=rows[row].setting?
+                        (*rows[row].setting?rows[row].on:rows[row].off):rows[row].off;
+                    if(active)vita2d_draw_rectangle(144,(float)(y-6),672,31,0xff211b17U);
+                    text(156,y,rows[row].label,2,color);text(676,y,value,2,color);
+                }
+            }else{
+                for(unsigned i=0;i<=game_count;i++){
+                    const int y=130+31*(int)i;
+                    const bool active=selected[1]==i;
+                    const uint32_t color=active?GOLD:WHITE;
+                    if(active)vita2d_draw_rectangle(144,(float)(y-5),672,28,0xff211b17U);
+                    text(156,y,i==game_count?"EXIT":gameplay[i].label,2,color);
+                    if(i<game_count)text(676,y,(*original&(1U<<i))?gameplay[i].on:gameplay[i].off,2,color);
+                }
+                text(156,422,"GAMEPLAY CHANGES APPLY NEXT ROUND",2,WHITE);
+            }
+            text(156,454,"L / R  PAGE",2,WHITE);
+            text(360,454,"D PAD  MOVE",2,WHITE);
+            face_button_hint(610,448,SCE_CTRL_CIRCLE,"SELECT",WHITE);
+            face_button_hint(156,490,SCE_CTRL_CROSS|SCE_CTRL_SQUARE,"BACK",GOLD);
         }
-        text(156,430,"D PAD  MOVE",3,WHITE);
-        face_button_hint(408,430,SCE_CTRL_CIRCLE,"CHANGE",WHITE);
-        face_button_hint(156,478,SCE_CTRL_CROSS|SCE_CTRL_SQUARE,"BACK",GOLD);
         vita2d_end_drawing();
         vita2d_swap_buffers();
 
@@ -1229,13 +1687,48 @@ static int show_options(bool *show_fps,bool *music_muted,bool *bio_reverse)
         }else if(action_pressed(current,previous_held,SCE_CTRL_CROSS)||
                  action_pressed(current,previous_held,SCE_CTRL_SQUARE)){
             closing=true;
+        }else if(action_pressed(current,previous_held,SCE_CTRL_LTRIGGER)||
+                 action_pressed(current,previous_held,SCE_CTRL_RTRIGGER)||
+                 action_pressed(current,previous_held,SCE_CTRL_L1)||
+                 action_pressed(current,previous_held,SCE_CTRL_R1)){
+            page^=1U;
         }else if(action_pressed(current,previous_held,SCE_CTRL_UP)){
-            selected=selected==first?count-1:selected-1;
+            const unsigned limit=page?game_count+1U:count;
+            selected[page]=selected[page]==0?limit-1:selected[page]-1;
         }else if(action_pressed(current,previous_held,SCE_CTRL_DOWN)){
-            selected=selected+1==count?first:selected+1;
-        }else if(action_pressed(current,previous_held,SCE_CTRL_CIRCLE)){
-            bool *setting=rows[selected].setting;
-            *setting=!*setting;
+            const unsigned limit=page?game_count+1U:count;
+            selected[page]=selected[page]+1==limit?0U:selected[page]+1;
+        }else{
+            const bool confirm=action_pressed(current,previous_held,SCE_CTRL_CIRCLE)||
+                action_pressed(current,previous_held,SCE_CTRL_START);
+            const bool direction=action_pressed(current,previous_held,SCE_CTRL_LEFT)||
+                action_pressed(current,previous_held,SCE_CTRL_RIGHT);
+            if(page){
+                if(selected[1]==game_count){if(confirm)closing=true;}
+                else if(confirm||direction)*original^=1U<<selected[1];
+            }else{
+                const unsigned action=order[selected[0]];
+                if(action==ROW_EXIT){if(confirm)closing=true;}
+                else if(rows[action].setting&&(confirm||direction))
+                    *rows[action].setting=!*rows[action].setting;
+                else if(confirm&&ctx){
+                    if(action==ROW_SENSOR){
+                        if(!show_menu_help(MENU_HELP_BIO))return 0;
+                    }else if(action==ROW_TOP5){
+                        if(!show_top5_m1003(ctx->save))return 0;
+                    }else if(action==ROW_TOP_DEFAULT||action==ROW_ALL_DEFAULT){
+                        const bool all=action==ROW_ALL_DEFAULT;
+                        const int choice=confirm_score_reset_m1003(all);
+                        if(choice<0)return 0;
+                        if(choice){
+                            const int rc=reset_options_m1003(ctx,all,show_fps,music_muted,bio_reverse,original);
+                            if(rc){status("RESET FAILED",rc,1);return 0;}
+                        }
+                    }
+                    previous_held=keys;
+                    continue;
+                }
+            }
         }
         previous_held=held;
     }
@@ -1244,7 +1737,18 @@ static int show_options(bool *show_fps,bool *music_muted,bool *bio_reverse)
 #ifdef T64V_TEST_LAUNCHER_M671
 int t64v_test_options_m988(bool *show_fps,bool *music_muted,bool *bio_reverse)
 {
-    return show_options(show_fps,music_muted,bio_reverse);
+    uint32_t original=0;
+    return show_options(show_fps,music_muted,bio_reverse,&original,NULL);
+}
+int t64v_test_original_options_m1001(bool *show_fps,bool *music_muted,bool *bio_reverse,uint32_t *original)
+{
+    return show_options(show_fps,music_muted,bio_reverse,original,NULL);
+}
+int t64v_test_options_page1_m1003(bool *fps,bool *music,bool *bio,uint32_t *options,
+    T64VRom *rom,T64VHighscoreSaveM524 *save,const char **directory,bool *temporary)
+{
+    OptionsContextM1003 ctx={rom,save,directory,temporary};
+    return show_options(fps,music,bio,options,&ctx);
 }
 #endif
 
@@ -1348,9 +1852,9 @@ static uint32_t score_startup_action(vita2d_texture *grid)
 {
     snprintf(error_detail[0],sizeof error_detail[0],"COULD NOT READ SCORES IN");
     snprintf(error_detail[1],sizeof error_detail[1],"UX0:/DATA/T64V");
-    snprintf(error_detail[2],sizeof error_detail[2],"PLAY WITH TEMPORARY SCORES");
+    snprintf(error_detail[2],sizeof error_detail[2],"PLAY WITH TEMPORARY SAVE");
     snprintf(error_detail[3],sizeof error_detail[3],"RETRY SCORE LOAD");
-    snprintf(error_detail[4],sizeof error_detail[4],"TEMPORARY SCORES LAST UNTIL YOU EXIT");
+    snprintf(error_detail[4],sizeof error_detail[4],"SCORES AND SETTINGS WILL NOT BE SAVED");
     return wait_for_score_action(grid,"SCORES UNAVAILABLE",T64V_COLD_SCORE_LOAD_FAILED,false);
 }
 
@@ -1365,8 +1869,8 @@ static int store_pending_record(const char **directory,T64VHighscoreSaveM524 *sa
         snprintf(error_detail[1],sizeof error_detail[1],"UX0:/DATA/T64V");
         snprintf(error_detail[2],sizeof error_detail[2],"RETRY SAVE");
         snprintf(error_detail[3],sizeof error_detail[3],"KEEP PLAYING");
-        snprintf(error_detail[4],sizeof error_detail[4],"TEMPORARY SCORES LAST UNTIL YOU EXIT");
-        uint32_t action=wait_for_score_action(NULL,"SCORE SAVE FAILED",rc,true);
+        snprintf(error_detail[4],sizeof error_detail[4],"CHANGES LAST UNTIL YOU EXIT");
+        uint32_t action=wait_for_score_action(NULL,"SAVE FAILED",rc,true);
         if(!action)return rc;
         memset(error_detail,0,sizeof error_detail);
         if(action==SCE_CTRL_TRIANGLE){
@@ -1454,10 +1958,6 @@ static void overlay(const T64VVitaColdLoopM614 *m,const T64VColdSessionM613 *s,v
         vita2d_draw_rectangle(842,474,116,54,0xff100d0bU);
         draw_face_button(900,490,SCE_CTRL_TRIANGLE);
         text(854,505,"CONTROLS",2,GOLD);
-        if(help==MENU_HELP_SETUP_CONTROLS&&t64v_vita_solo_player_select_m990(s)){
-            vita2d_draw_rectangle(842,420,116,34,0xff100d0bU);
-            text(846,430,"SOLO ONLY",2,GOLD);
-        }
     }
     if(options_available(help)){
         const char *key="SELECT";
@@ -1474,7 +1974,7 @@ static void overlay(const T64VVitaColdLoopM614 *m,const T64VColdSessionM613 *s,v
     if(display&&display->temporary_scores&&help!=MENU_HELP_NONE){
         vita2d_draw_rectangle(4,474,112,54,0xff100d0bU);
         text(6,483,"TEMPORARY",2,GOLD);
-        text(24,505,"SCORES",2,GOLD);
+        text(36,505,"SAVE",2,GOLD);
     }
     if(!display||display->show_fps){
         char fps[16];unsigned rate=m->telemetry.present_fps;
@@ -1685,7 +2185,11 @@ int main(void)
     unsigned profile_held=0;
 #endif
     uint32_t previous_menu_held=0;
-    bool bio_reverse=false,options_requested=false;
+    bool bio_reverse=owner.session.save.working[4]!=0,options_requested=false;
+    uint32_t original_options=0;
+    for(unsigned i=0;i<8;i++)original_options|=(uint32_t)owner.session.save.working[8+i]<<i;
+    loop.bio_reverse=bio_reverse;
+    loop.original_options=original_options;
     const uint32_t menu_keys=SCE_CTRL_TRIANGLE|SCE_CTRL_SELECT;
 #ifndef T64V_RELEASE_CLEAN
     const uint32_t profile_chord=SCE_CTRL_LTRIGGER|SCE_CTRL_RTRIGGER|SCE_CTRL_TRIANGLE;
@@ -1705,11 +2209,24 @@ int main(void)
         previous_menu_held=menu_held;
         MenuHelpPage help=open_help||open_shortcut?menu_help_page(&owner.session):MENU_HELP_NONE;
         if(options_requested||(open_shortcut&&options_available(help))||(open_help&&help!=MENU_HELP_NONE)){
-            const int returned=options_requested||open_shortcut?
-                show_options(&display.show_fps,music_muted,&bio_reverse):show_menu_help(help);
+            const bool changing_options=options_requested||open_shortcut;
+            const bool previous_bio=bio_reverse;
+            const uint32_t previous_options=original_options;
+            OptionsContextM1003 options_context={&rom,&owner.session.save,&save_dir,&display.temporary_scores};
+            const int returned=changing_options?
+                show_options(&display.show_fps,music_muted,&bio_reverse,&original_options,&options_context):show_menu_help(help);
             if(!returned)break;
+            if(changing_options&&(bio_reverse!=previous_bio||original_options!=previous_options)){
+                rc=t64v_session_save_stage_options_m1002(&owner.session.save,bio_reverse,original_options);
+                if(rc<0){status("SETTINGS SAVE FAILED",rc,1);break;}
+                bool save_interrupted=false;
+                rc=store_pending_record(&save_dir,&owner.session.save,&save_interrupted);
+                if(rc)break;
+                if(save_interrupted&&!save_dir)display.temporary_scores=true;
+            }
             options_requested=false;
             loop.bio_reverse=bio_reverse;
+            loop.original_options=original_options;
             previous_menu_held=0;
             reset_frame_timing(&loop,sceKernelGetProcessTimeWide());
             continue;
@@ -1867,6 +2384,8 @@ done:
     t64v_rom_close(&rom);vita2d_wait_rendering_done();
     if(startup_grid)vita2d_free_texture(startup_grid);
     if(grid_atlas){vita2d_free_texture(grid_atlas);grid_atlas=NULL;}
+    if(ui_font_m1006){vita2d_free_texture(ui_font_m1006);ui_font_m1006=NULL;}
+    if(ui_background_m1006){vita2d_free_texture(ui_background_m1006);ui_background_m1006=NULL;}
     (void)vita2d_fini();
 #ifdef T64V_STARTUP_TIMING
     if (!rc && !score_recovery_shown && startup.presented && append_startup_timing(&startup) != 0)

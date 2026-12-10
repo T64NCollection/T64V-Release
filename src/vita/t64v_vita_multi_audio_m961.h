@@ -1,4 +1,4 @@
-/* Explicit READY admission for regular and Bio multiplayer.
+/* Explicit READY admission for regular, Giga and Bio multiplayer.
  * The existing shared session and effect bridge are reused. This
  * wrapper never opens a second player/port, and delegates retirement
  * and all other contexts to the unchanged M959/M957/READY services. */
@@ -96,7 +96,7 @@ static void service_scene_music(T64VRom *source,const T64VColdSessionM613 *sessi
         if(a.pause)return;
         source_fx_cancel_m842();
         reset_scene_music();
-        unsigned track=a.phase==9?10U:12U;
+        unsigned track=a.phase==9?10U:a.phase==7?11U:12U;
         int rc=T64V_ROM_ERR_BOUND;
         if(!(request->disabled_tracks&(UINT32_C(1)<<track)))
             rc=t64v_vita_music_session_select(&scene_music,source,&scene_bank,track,SCENE_MUSIC_TEMPO_US);

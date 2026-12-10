@@ -66,6 +66,8 @@ typedef struct {
     } setup_request,setup_candidate;
     int terminal;
     unsigned launcher_ui,bio_reverse;
+    /* Original Option Page 2 values, in the source menu's row order. */
+    uint32_t original_options;
     T64VLiveWorkspaceM673 *updates;
     T64VMenuWorkspaceM675 *menu_updates;
 #ifdef T64V_ATTACK_CONTROLS_M963
@@ -157,20 +159,9 @@ static inline int t64v_vita_options_selected_m989(const T64VColdSessionM613 *n)
         t64v_read_be16(scene+24)==4&&t64v_read_be16(scene+40)==3;
 }
 
-static inline int t64v_vita_solo_player_select_m990(const T64VColdSessionM613 *n)
-{
-    const uint8_t *scene;
-    if(n->state==T64V_COLD_MENU_M613)
-        scene=n->boot.worker.scene;
-    else if(n->state==T64V_COLD_LIVE_M613&&n->frame.worker.stop_pc==0x8001fd18U)
-        scene=n->frame.setup.scene;
-    else
-        return 0;
-    return t64v_read_be16(scene+40)==1&&t64v_read_be16(scene+20)==8&&
-        t64v_read_be16(scene+44)==0;
-}
-
 void t64v_vita_set_bio_reverse_m989(T64VColdSessionM613 *,unsigned);
+/* Applies the eight original option bytes to subsequent board creation. */
+void t64v_vita_set_original_options_m1001(T64VColdSessionM613 *,uint32_t);
 
 /* Caller owns vita2d init/fini, ROM, owner and this heap/static object.
  * hz is a developer simulation rate, NOT measured source VI cadence. */

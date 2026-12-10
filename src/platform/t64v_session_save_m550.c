@@ -1,6 +1,7 @@
 #include "t64v_session_save_m550.h"
 #include "../recovered/score_eeprom_repair_m416.h"
 #include "../recovered/score_eeprom_validate_m415.h"
+#include "../recovered/scene_data_word_encode.h"
 #include "../../romloader/t64v_board_buffers_internal.h"
 #include <errno.h>
 #include <stdio.h>
@@ -125,4 +126,85 @@ int t64v_session_save_store_m550(const char *dir,T64VHighscoreSaveM524 *save)
     if(check.status!=1 || memcmp(check.image,image,sizeof(image)) ||
        memcmp(check.decoded,save->working,388))return -1;
     save->next_block=0;save->operation_flag=0;return 0;
+}
+
+/* Stage the original option bytes in the same validated image as scores.
+ * No filesystem write occurs here and every rejection leaves RAM untouched. */
+int t64v_session_save_stage_options_m1002(T64VHighscoreSaveM524 *save,
+    unsigned bio_reverse,uint32_t options)
+{
+    uint8_t decoded[388];
+    uint32_t words[97],encoded[97];
+    if(!save || bio_reverse>1U || options>255U || save->next_block ||
+       (save->operation_flag!=0U && save->operation_flag!=2U) ||
+       t64v_original_score_eeprom_import_readonly_m415(save->encoded,392,decoded,388) ||
+       memcmp(decoded,save->working,388))return -1;
+    int changed=decoded[4]!=(uint8_t)bio_reverse;
+    decoded[4]=(uint8_t)bio_reverse;
+    for(unsigned i=0;i<8;i++){
+        uint8_t value=(uint8_t)((options>>i)&1U);
+        changed|=decoded[8+i]!=value;
+        decoded[8+i]=value;
+    }
+    if(!changed)return 0;
+    for(unsigned i=0;i<97;i++)words[i]=get32(decoded+4*i);
+    if(t64v_scene_data_word_encode(encoded,words,388,97))return -1;
+    T64VHighscoreSaveM524 staged=*save;
+    memcpy(staged.working,decoded,388);
+    for(unsigned i=0;i<97;i++)put32(staged.encoded+4*i,encoded[i]);
+    put32(staged.encoded+388,encoded[96]);
+    uint8_t check[388];
+    if(t64v_original_score_eeprom_import_readonly_m415(staged.encoded,392,check,388) ||
+       memcmp(check,staged.working,388))return -1;
+    staged.next_block=0;
+    staged.operation_flag=2;
+    *save=staged;
+    return 1;
+}
+
+
+/* Caller owns a previously validated original score image. */
+int t64v_session_save_score_m1003(const T64VHighscoreSaveM524 *save,
+    unsigned category,unsigned mode,unsigned rank,T64VScoreRowM1003 *out)
+{
+    if(!save || !out || category>=3U || mode>=3U || rank>=5U)return -1;
+    const T64VBoardBuffer regions[]={{save,sizeof(*save)},{out,sizeof(*out)}};
+    if(!t64v_board_buffers_disjoint(regions,2))return -1;
+    const uint8_t *p=save->working+28U+120U*category+40U*mode+8U*rank;
+    T64VScoreRowM1003 row={0};
+    row.score=get32(p);
+    memcpy(row.initials,p+4,3);
+    row.level=p[7];
+    *out=row;
+    return 0;
+}
+
+int t64v_session_save_stage_defaults_m1003(T64VRom *rom,T64VHighscoreSaveM524 *save,
+    unsigned all)
+{
+    uint8_t decoded[388],check[388];
+    uint32_t words[97],encoded[97];
+    if(!rom || !save || all>1U || save->next_block ||
+       (save->operation_flag!=0U && save->operation_flag!=2U) ||
+       t64v_original_score_eeprom_import_readonly_m415(save->encoded,392,decoded,388) ||
+       memcmp(decoded,save->working,388))return -1;
+    const T64VBoardBuffer regions[]={{rom,sizeof(*rom)},{rom->cache,rom->cache_size},
+        {save,sizeof(*save)}};
+    if(!t64v_board_buffers_disjoint(regions,3))return -1;
+    T64VHighscoreSaveM524 defaults;
+    if(t64v_session_save_defaults_m550(rom,&defaults))return -1;
+    const unsigned first=all?4U:28U;
+    if(!memcmp(decoded+first,defaults.working+first,388U-first))return 0;
+    memcpy(decoded+first,defaults.working+first,388U-first);
+    for(unsigned i=0;i<97U;i++)words[i]=get32(decoded+4U*i);
+    if(t64v_scene_data_word_encode(encoded,words,388,97))return -1;
+    T64VHighscoreSaveM524 staged=*save;
+    memcpy(staged.working,decoded,388);
+    for(unsigned i=0;i<97U;i++)put32(staged.encoded+4U*i,encoded[i]);
+    put32(staged.encoded+388,encoded[96]);
+    if(t64v_original_score_eeprom_import_readonly_m415(staged.encoded,392,check,388) ||
+       memcmp(check,staged.working,388))return -1;
+    staged.next_block=0;staged.operation_flag=2;
+    *save=staged;
+    return 1;
 }

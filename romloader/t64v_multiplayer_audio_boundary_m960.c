@@ -38,7 +38,7 @@ int t64v_multiplayer_audio_boundary_m960(const T64VMultiAudioBoundaryM960 *in,
         if(in->mask)return T64V_ROM_ERR_PARAM;
         const int track=t64v_original_scene4_mode_code((uint16_t)b->roster,
             (int16_t)b->choice,(int16_t)b->phase);
-        if(track!=(b->phase==9?10:12))return T64V_ROM_ERR_PARAM;
+        if(track!=(b->phase==9?10:b->phase==7?11:12))return T64V_ROM_ERR_PARAM;
         next.ready_track=(uint32_t)track;
     }
 done:

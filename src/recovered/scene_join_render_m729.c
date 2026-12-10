@@ -35,8 +35,8 @@ int t64v_original_join_render_m729(const uint8_t *s, size_t bytes,
 
     /* Pointer-table entries from 0x80047268 and the first two words of
      * each 0x80047C68 entry's pointee. These are ROM locators, not copied
-     * labels, values, glyphs or other asset data. Both categories
-     * use the same per-slot lists with their own setting values. */
+     * labels, values, glyphs or other asset data. Each category
+     * uses the same per-slot lists with its own setting values. */
     static const uint32_t labels[4] = {
         0x800471A8U, 0x800471D8U, 0x80047208U, 0x80047238U
     };
@@ -46,14 +46,15 @@ int t64v_original_join_render_m729(const uint8_t *s, size_t bytes,
     static const uint32_t heights[4] = {
         0x80047478U, 0x800476E8U, 0x80047958U, 0x80047BC8U
     };
-    const int bio = t64v_read_be16(s + 40) == 2;
+    const unsigned category = (unsigned)t64v_read_be16(s + 40);
+    const int bio = category == 2U;
     const unsigned level_offset = t64v_join_level_offset(s);
     T64VJoinRenderRequestM729 q = {0};
 
     /* Original top dispatch 0x80024084, multiplayer branch 0x80024268.
      * The four real slot calls are at 0x800242F4/308/31C/330. */
     append(&q, T64V_JOIN_RENDER_LIST_M729,
-           bio ? 0x80046C58U : 0x80046BF8U, 255U, UINT32_MAX, 1U, 0U);
+           0x80046BF8U + 48U * category, 255U, UINT32_MAX, 1U, 0U);
     append(&q, T64V_JOIN_RENDER_LIST_M729,
            bio ? 0x80046D68U : 0x80046D38U, 255U, UINT32_MAX, 1U, 0U);
     for (unsigned slot = 0; slot < 4U; ++slot) {

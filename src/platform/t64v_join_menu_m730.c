@@ -76,8 +76,8 @@ static int draw_list(const T64VSetupMenuAssetsM571 *setup,const T64VSessionMenuA
 {
     if(a[1]!=255||a[2]!=UINT32_MAX||a[3]>1||a[4])return -1;
     const T64VSetupLabelListM571 *list=NULL;
-    if(a[0]==0x80046bf8U||a[0]==0x80046c58U){
-        unsigned header=a[0]==0x80046bf8U?0U:2U;
+    if(a[0]==0x80046bf8U||a[0]==0x80046c28U||a[0]==0x80046c58U){
+        unsigned header=(a[0]-0x80046bf8U)/48U;
         if(setup->lists[header].table!=a[0]||a[3]!=1)return -1;
         list=&setup->lists[header];
     }else{

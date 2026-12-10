@@ -2,12 +2,12 @@
 #define T64V_JOIN_SETUP_INTERNAL_H
 #include "../src/recovered/marked_rows.h"
 
-/* Regular and sensor-free Bio share the join controls. Each category
+/* Regular, Giga and sensor-free Bio share the join controls. Each category
  * stores its player-count choice and per-slot settings separately. */
 static inline int t64v_join_setup_phase(const uint8_t *scene)
 {
     const int category = t64v_read_be16(scene + 40);
-    return category == 0 || category == 2 ? 6 + 2 * category : 0;
+    return category >= 0 && category <= 2 ? 6 + 2 * category : 0;
 }
 
 static inline int t64v_join_choice_selected(const uint8_t *scene)

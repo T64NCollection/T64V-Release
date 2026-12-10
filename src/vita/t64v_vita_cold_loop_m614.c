@@ -282,6 +282,35 @@ void t64v_vita_set_bio_reverse_m989(T64VColdSessionM613 *n,unsigned enabled)
     scene[BIO_PIECE_SETTING]=(uint8_t)reverse;
 }
 
+/* Source menu rows map to the eight contiguous scene option bytes. Board
+ * construction copies these bytes into each new board in original order.
+ * Existing boards are intentionally untouched: when the Vita shortcut is
+ * used in pause, the new gameplay settings take effect in the next round. */
+void t64v_vita_set_original_options_m1001(T64VColdSessionM613 *n,uint32_t mask)
+{
+    enum { OPTION_BASE=0x150, OPTION_COUNT=8 };
+    const int live=n->state==T64V_COLD_LIVE_M613||n->state==T64V_COLD_PUBLISHED_M613;
+    uint8_t *scene=live?n->frame.setup.scene:n->boot.worker.scene;
+    uint8_t values[OPTION_COUNT];
+    for(unsigned i=0;i<OPTION_COUNT;i++)values[i]=(uint8_t)((mask>>i)&1U);
+    if(!memcmp(scene+OPTION_BASE,values,sizeof values))return;
+
+    uint32_t *encoded=live?n->frame.graph.scene_input:n->exchange.encoded_scene;
+    uint32_t words[T64V_ORIGINAL_SCENE_COMPOSED_FIRST_WORDS];
+    (void)t64v_original_scene_data_word_transform(words,encoded,sizeof words,sizeof words/sizeof *words);
+    for(unsigned i=0;i<2;i++){
+        const unsigned j=i*4;
+        words[OPTION_BASE/4+i]=((uint32_t)values[j]<<24)|((uint32_t)values[j+1]<<16)|
+            ((uint32_t)values[j+2]<<8)|values[j+3];
+    }
+    (void)t64v_scene_data_word_encode(encoded,words,sizeof words,sizeof words/sizeof *words);
+    if(live){
+        n->frame.graph.scene_output[OPTION_BASE/4]=words[OPTION_BASE/4];
+        n->frame.graph.scene_output[OPTION_BASE/4+1]=words[OPTION_BASE/4+1];
+    }
+    memcpy(scene+OPTION_BASE,values,sizeof values);
+}
+
 static unsigned consume_menu_buttons(T64VColdSessionM613 *n,T64VRawPad raw[4],uint16_t mask)
 {
     const int live=n->state==T64V_COLD_LIVE_M613;
@@ -360,14 +389,12 @@ static int frame_present(T64VRom *rom,T64VColdSessionM613 *n,unsigned slot,uint6
 #endif
         if(rc){m->terminal=rc;report.update_status=rc;break;}
         if(m->launcher_ui){
-            enum { CONFIRM=0x9000U, BACK=0x4000U, UP_DOWN=0x0c00U };
+            enum { CONFIRM=0x9000U, BACK=0x4000U };
             t64v_vita_set_bio_reverse_m989(n,m->bio_reverse);
+            t64v_vita_set_original_options_m1001(n,m->original_options);
             if(t64v_vita_options_selected_m989(n)){
                 const unsigned flags=consume_menu_buttons(n,raw,CONFIRM);
                 report.options_requested|=(flags&CONFIRM)&&!(flags&BACK);
-            }else if(tv==2&&t64v_vita_solo_player_select_m990(n)){
-                /* Keep the chooser on one player where no native join route exists. */
-                (void)consume_menu_buttons(n,raw,UP_DOWN);
             }
         }
         T64VBootDeliveryM596 delivery={0};
